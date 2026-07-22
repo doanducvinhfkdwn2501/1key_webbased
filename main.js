@@ -12,7 +12,8 @@ class ArduinoKeymapper {
         this.isProcessingLog = false;
         this.buffer = '';
         this.disconnectCheckInterval = null;
-        this.isConnecting = false; // Prevent multiple connection attempts
+        this.isConnecting = false;
+        this.isDisconnecting = false; // NEW: Track disconnection state
         
         // DOM Elements
         this.statusDot = document.getElementById('statusDot');
@@ -188,10 +189,10 @@ class ArduinoKeymapper {
     }
     
     handleUnexpectedDisconnect() {
-        if (!this.connected) return;
+        if (!this.connected || this.isDisconnecting) return;
         
         this.addLog('⚠️ Device was disconnected unexpectedly!', 'error');
-        this.cleanupPort();
+        this.forceCleanup();
         
         this.connected = false;
         this.keyReceived = false;
@@ -209,16 +210,23 @@ class ArduinoKeymapper {
         this.addLog('Disconnected. Please reconnect.', 'system');
     }
     
-    // NEW: Clean up port properly
-    cleanupPort() {
+    // FORCE CLEANUP - More aggressive
+    forceCleanup() {
+        console.log('Force cleanup started...');
         this.readLoopActive = false;
+        this.isDisconnecting = true;
         
-        // Cancel reader
+        // Cancel reader with force
         if (this.reader) {
             try {
                 this.reader.cancel();
             } catch (e) {
                 console.log('Reader cancel error:', e);
+            }
+            try {
+                this.reader.releaseLock();
+            } catch (e) {
+                console.log('Reader releaseLock error:', e);
             }
             this.reader = null;
         }
@@ -229,19 +237,36 @@ class ArduinoKeymapper {
             this.disconnectCheckInterval = null;
         }
         
-        // Close port
+        // FORCE close port
         if (this.port) {
             try {
-                // Force close the port
-                this.port.close();
+                // Try to close normally first
+                this.port.close().catch(e => console.log('Close error:', e));
             } catch (e) {
                 console.log('Port close error:', e);
+            }
+            // Force release
+            try {
+                if (this.port.readable) {
+                    this.port.readable.cancel();
+                }
+                if (this.port.writable) {
+                    this.port.writable.abort();
+                }
+            } catch (e) {
+                console.log('Force release error:', e);
             }
             this.port = null;
         }
         
         this.writer = null;
         this.isConnecting = false;
+        
+        // Give it time to fully close
+        setTimeout(() => {
+            this.isDisconnecting = false;
+            console.log('Force cleanup complete');
+        }, 500);
     }
     
     queueLog(message, type = 'info') {
@@ -291,20 +316,20 @@ class ArduinoKeymapper {
             return;
         }
         
-        // If already connected, disconnect first
+        // If connected, disconnect first
         if (this.connected) {
             await this.disconnect();
-            // Wait a bit for cleanup
-            await this.delay(500);
+            await this.delay(1000); // Wait for full cleanup
         }
+        
+        // Force cleanup any lingering port
+        this.forceCleanup();
+        await this.delay(500);
         
         this.isConnecting = true;
         
         try {
             this.addLog('Attempting to connect to Arduino Leonardo...', 'info');
-            
-            // Clean up any existing port
-            this.cleanupPort();
             
             this.buffer = '';
             this.keyReceived = false;
@@ -325,7 +350,7 @@ class ArduinoKeymapper {
             
             this.addLog(`Port selected`, 'info');
             
-            // Open port with specific options
+            // Open port
             await this.port.open({ 
                 baudRate: 9600,
                 dataBits: 8,
@@ -335,6 +360,7 @@ class ArduinoKeymapper {
             
             this.connected = true;
             this.isConnecting = false;
+            this.isDisconnecting = false;
             this.updateUI();
             this.addLog('Connected to Arduino Leonardo!', 'success');
             
@@ -370,7 +396,7 @@ class ArduinoKeymapper {
             console.error('Connection error:', error);
             
             // Clean up on error
-            this.cleanupPort();
+            this.forceCleanup();
             this.connected = false;
             this.updateUI();
         }
@@ -395,8 +421,10 @@ class ArduinoKeymapper {
                     const { value, done } = await this.reader.read();
                     
                     if (done) {
-                        this.addLog('Device disconnected (read stream ended)', 'system');
-                        this.handleUnexpectedDisconnect();
+                        if (this.connected) {
+                            this.addLog('Device disconnected (read stream ended)', 'system');
+                            this.handleUnexpectedDisconnect();
+                        }
                         break;
                     }
                     
@@ -426,9 +454,11 @@ class ArduinoKeymapper {
     }
     
     async disconnect() {
+        if (this.isDisconnecting) return;
+        this.isDisconnecting = true;
+        
         this.addLog('Disconnecting from device...', 'info');
         
-        // Stop the read loop
         this.readLoopActive = false;
         
         // Cancel reader
@@ -437,6 +467,11 @@ class ArduinoKeymapper {
                 await this.reader.cancel();
             } catch (e) {
                 console.log('Reader cancel error:', e);
+            }
+            try {
+                this.reader.releaseLock();
+            } catch (e) {
+                console.log('Reader releaseLock error:', e);
             }
             this.reader = null;
         }
@@ -447,22 +482,31 @@ class ArduinoKeymapper {
             this.disconnectCheckInterval = null;
         }
         
-        // Close port
-        if (this.port) {
+        // Close port with retry
+        let closeAttempts = 0;
+        while (closeAttempts < 3 && this.port) {
             try {
                 await this.port.close();
+                break;
             } catch (e) {
-                console.log('Port close error:', e);
+                console.log(`Close attempt ${closeAttempts + 1} failed:`, e);
+                closeAttempts++;
+                await this.delay(200);
+                // Try force close
+                try {
+                    if (this.port && this.port.readable) {
+                        this.port.readable.cancel();
+                    }
+                } catch (ignore) {}
             }
-            this.port = null;
         }
         
-        this.connected = false;
         this.port = null;
+        this.writer = null;
+        this.connected = false;
         this.keyReceived = false;
         this.currentKey = null;
         this.buffer = '';
-        this.writer = null;
         this.isConnecting = false;
         
         this.keyInput.value = '';
@@ -473,6 +517,7 @@ class ArduinoKeymapper {
         this.keypressDisplay.textContent = '—';
         this.keypressSquare.className = 'keypress-square';
         
+        this.isDisconnecting = false;
         this.updateUI();
         this.addLog('Disconnected from device', 'system');
     }
