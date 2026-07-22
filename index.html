@@ -1,0 +1,88 @@
+<!DOCTYPE html>
+<html lang="en">
+
+<head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>Arduino Leonardo Keymapper</title>
+    <link rel="stylesheet" href="style.css" />
+</head>
+
+<body>
+    <div class="container">
+        <h1> Arduino Keymapper</h1>
+        <p class="subtitle">Configure your Leonardo button with EEPROM persistence</p>
+
+        <div class="card">
+            <div class="status-section">
+                <div class="status-indicator">
+                    <span class="dot" id="statusDot"></span>
+                    <span id="statusText">Disconnected</span>
+                </div>
+                <button id="connectBtn" class="btn btn-primary">Connect Device</button>
+            </div>
+
+            <!-- Keypress Indicator - Simple Square -->
+            <div class="keypress-indicator">
+                <div class="keypress-square" id="keypressSquare">
+                    <span class="keypress-display" id="keypressDisplay">—</span>
+                </div>
+                <div class="keypress-label">Button Status</div>
+            </div>
+
+            <div class="config-section">
+                <h2>Key Configuration</h2>
+                <div class="config-row">
+                    <label for="keySelect">Button sends:</label>
+                    <div class="key-input-group">
+                        <input type="text" id="keySelect" maxlength="1" placeholder="Waiting for device..." value="" />
+                        <button id="applyBtn" class="btn btn-secondary" disabled>Apply</button>
+                        <button id="resetBtn" class="btn btn-danger" disabled>Reset</button>
+                    </div>
+                    <p class="hint">Enter a single character (a-z). Changes are saved to EEPROM!</p>
+                </div>
+
+                <div class="preset-section">
+                    <h3>Quick Presets</h3>
+                    <div class="preset-buttons">
+                        <button class="preset-btn" data-key="g">G</button>
+                        <button class="preset-btn" data-key="h">H</button>
+                        <button class="preset-btn" data-key="j">J</button>
+                        <button class="preset-btn" data-key="k">K</button>
+                        <button class="preset-btn" data-key="a">A</button>
+                        <button class="preset-btn" data-key="s">S</button>
+                        <button class="preset-btn" data-key="d">D</button>
+                        <button class="preset-btn" data-key="f">F</button>
+                    </div>
+                </div>
+
+                <div class="info-section">
+                    <h3> How it works</h3>
+                    <ul>
+                        <li>Key is saved to <strong>EEPROM</strong> - survives power cycles!</li>
+                        <li>On startup, LED blinks to show current key (a=1 blink, b=2 blinks, etc.)</li>
+                        <li>Click <strong>Reset</strong> to restore default 'g' key</li>
+                        <li>Works with Web Serial API (Chrome/Edge)</li>
+                        <li><strong>Square indicator</strong> shows the key and turns green when pressed</li>
+                    </ul>
+                </div>
+            </div>
+
+            <div class="log-section">
+                <h3>Activity Log</h3>
+                <div id="logContainer">
+                    <div class="log-entry system">Ready. Connect your Leonardo to begin.</div>
+                </div>
+                <button id="clearLogBtn" class="btn btn-small">Clear Log</button>
+            </div>
+        </div>
+
+        <div class="footer">
+            <p>Built with Web Serial API - Works on Chrome/Edge 89+</p>
+        </div>
+    </div>
+
+    <script src="main.js"></script>
+</body>
+
+</html>
